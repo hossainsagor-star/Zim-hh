@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e3a5f" />
+    </linearGradient>
+    <linearGradient id="ring" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.35" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="158" fill="rgba(255,255,255,0.08)" stroke="url(#ring)" stroke-width="14" />
+  <circle cx="256" cy="126" r="6" fill="#e2e8f0" />
+  <circle cx="386" cy="256" r="6" fill="#e2e8f0" />
+  <circle cx="256" cy="386" r="6" fill="#e2e8f0" />
+  <circle cx="126" cy="256" r="6" fill="#e2e8f0" />
+  <line x1="256" y1="256" x2="256" y2="164" stroke="#f8fafc" stroke-width="14" stroke-linecap="round" />
+  <line x1="256" y1="256" x2="328" y2="294" stroke="#38bdf8" stroke-width="10" stroke-linecap="round" />
+  <circle cx="256" cy="256" r="12" fill="#38bdf8" />
+</svg>

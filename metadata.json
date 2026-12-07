@@ -1,5 +1,5 @@
 {
-  "name": "Dots & Boxes Online",
-  "description": "Multiplayer Dots & Boxes online game with room lobby, live scoreboard, and room chat.",
-  "requestFramePermissions": []
+  "name": "AuraClock",
+  "description": "Apple iOS Liquid Glass Clock, Google Clock Suite, Home Widgets, and Live Open-Meteo Weather & Air Quality PWA.",
+  "requestFramePermissions": ["geolocation"]
 }

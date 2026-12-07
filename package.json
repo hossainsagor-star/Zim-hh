@@ -1,16 +1,27 @@
 {
-  "name": "dots-and-boxes-online",
+  "name": "auraclock-ios-glass",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Multiplayer Dots & Boxes game with room lobby, live scoreboard, and room chat.",
+  "description": "AuraClock — Apple iOS Liquid Glass Clock, Google Clock Suite, Home Widgets & Live Open-Meteo Environment PWA.",
   "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js",
-    "build": "node --check server.js",
-    "lint": "node --check server.js"
+    "dev": "vite --port 3000 --host 0.0.0.0",
+    "build": "vite build",
+    "lint": "tsc --noEmit",
+    "preview": "vite preview --port 3000 --host 0.0.0.0"
   },
   "dependencies": {
-    "express": "^4.21.2"
-  }
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "devDependencies": {}
 }
