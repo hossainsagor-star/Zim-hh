@@ -1,0 +1,96 @@
+name: Build Web PWA & Flutter APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-web-pwa:
+    name: Build AuraClock Web PWA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload Web PWA dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraclock-web-pwa
+          path: dist/
+
+  build-flutter-apk:
+    name: Build Flutter Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android Gradle scaffold and restore Dart source
+        working-directory: flutter_app
+        run: |
+          mkdir -p /tmp/flutter_src
+          cp pubspec.yaml /tmp/flutter_src/pubspec.yaml
+          cp -r lib /tmp/flutter_src/lib
+          flutter create --platforms=android --org com.auraclock.app --project-name auraclock .
+          cp /tmp/flutter_src/pubspec.yaml pubspec.yaml
+          rm -rf lib
+          cp -r /tmp/flutter_src/lib lib
+          python3 -c '
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          perms = """    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n"""
+          if "android.permission.INTERNET" not in text:
+              text = text.replace("<application", perms + "    <application", 1)
+              manifest.write_text(text)
+          '
+
+      - name: Install Flutter packages
+        working-directory: flutter_app
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        working-directory: flutter_app
+        run: flutter analyze
+
+      - name: Build Release APK
+        working-directory: flutter_app
+        run: flutter build apk --release
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraclock-android-apk
+          path: flutter_app/build/app/outputs/flutter-apk/app-release.apk

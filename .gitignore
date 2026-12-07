@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dev-dist/
+.env
+.env.local
+.DS_Store
+*.log
+.aistudio/
+flutter_app/build/
+flutter_app/.dart_tool/
