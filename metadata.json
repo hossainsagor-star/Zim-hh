@@ -1,0 +1,5 @@
+{
+  "name": "Dots & Boxes Online",
+  "description": "Multiplayer Dots & Boxes online game with room lobby, live scoreboard, and room chat.",
+  "requestFramePermissions": []
+}
