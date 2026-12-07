@@ -63,10 +63,12 @@ jobs:
           mkdir -p /tmp/flutter_src
           cp pubspec.yaml /tmp/flutter_src/pubspec.yaml
           cp -r lib /tmp/flutter_src/lib
+          cp -r test /tmp/flutter_src/test
           flutter create --platforms=android --org com.auraclock.app --project-name auraclock .
           cp /tmp/flutter_src/pubspec.yaml pubspec.yaml
-          rm -rf lib
+          rm -rf lib test
           cp -r /tmp/flutter_src/lib lib
+          cp -r /tmp/flutter_src/test test
           python3 -c '
           from pathlib import Path
           manifest = Path("android/app/src/main/AndroidManifest.xml")
