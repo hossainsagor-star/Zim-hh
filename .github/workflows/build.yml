@@ -57,7 +57,10 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Generate Android Gradle scaffold and restore Dart source
+      - name: Install Pillow for Android launcher icons
+        run: sudo apt-get update && sudo apt-get install -y python3-pil
+
+      - name: Generate Android Gradle scaffold, icons, permissions & R8 rules
         working-directory: flutter_app
         run: |
           mkdir -p /tmp/flutter_src
@@ -69,15 +72,74 @@ jobs:
           rm -rf lib test
           cp -r /tmp/flutter_src/lib lib
           cp -r /tmp/flutter_src/test test
-          python3 -c '
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          python3 - <<'PY'
           from pathlib import Path
+          import re
+          from PIL import Image
+
+          # 1. Generate all Android mipmap launcher icons from our PWA 512x512 icon
+          src_icon = Path("../public/pwa-512x512.png")
+          img = Image.open(src_icon).convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, px in sizes.items():
+              out_dir = Path("android/app/src/main/res") / folder
+              out_dir.mkdir(parents=True, exist_ok=True)
+              resized = img.resize((px, px), Image.Resampling.LANCZOS)
+              resized.save(out_dir / "ic_launcher.png")
+
+          # 2. Configure AndroidManifest.xml with AuraClock label, icon, and permissions
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text()
-          perms = """    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n"""
+          perms = (
+              '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+              '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n'
+              '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n'
+              '    <uses-permission android:name="android.permission.VIBRATE"/>\n'
+          )
           if "android.permission.INTERNET" not in text:
               text = text.replace("<application", perms + "    <application", 1)
-              manifest.write_text(text)
-          '
+          text = re.sub(r'android:label="[^"]*"', 'android:label="AuraClock"', text)
+          if 'android:icon=' not in text:
+              text = text.replace('<application', '<application android:icon="@mipmap/ic_launcher"', 1)
+          else:
+              text = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', text)
+          manifest.write_text(text)
+
+          # 3. Disable R8 shrinking in release build so plugins never crash on launch
+          for gradle_name in ("android/app/build.gradle.kts", "android/app/build.gradle"):
+              gf = Path(gradle_name)
+              if not gf.exists():
+                  continue
+              gtext = gf.read_text()
+              if gradle_name.endswith(".kts"):
+                  if "isMinifyEnabled" not in gtext:
+                      gtext = gtext.replace(
+                          "release {",
+                          "release {\n            isMinifyEnabled = false\n            isShrinkResources = false",
+                          1,
+                      )
+                  else:
+                      gtext = re.sub(r"isMinifyEnabled\s*=\s*true", "isMinifyEnabled = false", gtext)
+                      gtext = re.sub(r"isShrinkResources\s*=\s*true", "isShrinkResources = false", gtext)
+              else:
+                  if "minifyEnabled" not in gtext:
+                      gtext = gtext.replace(
+                          "release {",
+                          "release {\n            minifyEnabled false\n            shrinkResources false",
+                          1,
+                      )
+                  else:
+                      gtext = re.sub(r"minifyEnabled\s+true", "minifyEnabled false", gtext)
+                      gtext = re.sub(r"shrinkResources\s+true", "shrinkResources false", gtext)
+              gf.write_text(gtext)
+          PY
 
       - name: Install Flutter packages
         working-directory: flutter_app
@@ -86,6 +148,10 @@ jobs:
       - name: Analyze Dart code
         working-directory: flutter_app
         run: flutter analyze
+
+      - name: Run Flutter widget tests
+        working-directory: flutter_app
+        run: flutter test
 
       - name: Build Release APK
         working-directory: flutter_app

@@ -3,7 +3,6 @@ import {
   AlarmClock,
   BedDouble,
   Clock,
-  Code2,
   Globe,
   Hourglass,
   LayoutGrid,
@@ -39,7 +38,6 @@ import { BedtimeView } from './components/BedtimeView';
 import { LiveWidgetCard, WidgetStudioView } from './components/WidgetStudioView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { FlutterExportModal } from './components/FlutterExportModal';
 import { AlarmRingingOverlay } from './components/AlarmRingingOverlay';
 
 const STORAGE_KEYS = {
@@ -187,7 +185,6 @@ export const App: React.FC = () => {
 
   // Overlays
   const [ringingAlarm, setRingingAlarm] = useState<AlarmItem | null>(null);
-  const [flutterModalOpen, setFlutterModalOpen] = useState(false);
 
   const lastTriggeredMinuteRef = useRef<string>('');
 
@@ -604,15 +601,6 @@ export const App: React.FC = () => {
                 </>
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={() => setFlutterModalOpen(true)}
-              className="min-h-[44px] px-4 rounded-2xl glass-panel text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 text-sky-700 dark:text-sky-300"
-            >
-              <Code2 className="w-4 h-4" />
-              Flutter / Dart APK Code
-            </button>
           </div>
         </div>
 
@@ -785,10 +773,6 @@ export const App: React.FC = () => {
       </nav>
 
       <OfflineIndicator />
-      <FlutterExportModal
-        open={flutterModalOpen}
-        onClose={() => setFlutterModalOpen(false)}
-      />
       <AlarmRingingOverlay
         alarm={ringingAlarm}
         now={now}

@@ -4,13 +4,17 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:home_widget/home_widget.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'services/weather_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const AuraClockApp());
+  runZonedGuarded(() {
+    runApp(const AuraClockApp());
+  }, (error, stack) {
+    debugPrint('AuraClock error: $error');
+  });
 }
 
 class AuraClockApp extends StatefulWidget {
@@ -23,11 +27,30 @@ class AuraClockApp extends StatefulWidget {
 class _AuraClockAppState extends State<AuraClockApp> {
   ThemeMode _themeMode = ThemeMode.dark;
 
-  void _toggleTheme() {
-    setState(() {
-      _themeMode =
-          _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    });
+  @override
+  void initState() {
+    super.initState();
+    _loadTheme();
+  }
+
+  Future<void> _loadTheme() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('auraclock_theme');
+      if (!mounted) return;
+      if (saved == 'light') {
+        setState(() => _themeMode = ThemeMode.light);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleTheme() async {
+    final next = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    setState(() => _themeMode = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('auraclock_theme', next == ThemeMode.dark ? 'dark' : 'light');
+    } catch (_) {}
   }
 
   @override
@@ -149,6 +172,10 @@ class _ClockShellState extends State<ClockShell> {
 
   EnvironmentSnapshot? _env;
   bool _loadingEnv = false;
+  String? _envError;
+  double _currentLat = 23.8103;
+  double _currentLon = 90.4125;
+  String _currentCity = 'Dhaka';
 
   final List<AlarmEntry> _alarms = [
     AlarmEntry(
@@ -201,12 +228,16 @@ class _ClockShellState extends State<ClockShell> {
   TimeOfDay _wakeTime = const TimeOfDay(hour: 6, minute: 45);
   bool _bedtimeEnabled = true;
 
+  String _lastTriggeredMinute = '';
+
   @override
   void initState() {
     super.initState();
     _clockTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      setState(() => _now = DateTime.now());
+      final current = DateTime.now();
+      setState(() => _now = current);
+      _checkAlarms(current);
     });
     _timerTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -224,7 +255,10 @@ class _ClockShellState extends State<ClockShell> {
       }
       if (changed) setState(() {});
     });
-    _syncEnvironment(useGps: true);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncEnvironment(useGps: false);
+    });
   }
 
   @override
@@ -235,42 +269,143 @@ class _ClockShellState extends State<ClockShell> {
     super.dispose();
   }
 
+  void _checkAlarms(DateTime current) {
+    final stamp = '${current.year}-${current.month}-${current.day}-${current.hour}:${current.minute}';
+    if (current.second != 0 || _lastTriggeredMinute == stamp) return;
+    for (final a in _alarms) {
+      if (a.enabled && a.time.hour == current.hour && a.time.minute == current.minute) {
+        _lastTriggeredMinute = stamp;
+        _triggerAlarmDialog(a);
+        break;
+      }
+    }
+  }
+
+  void _triggerAlarmDialog(AlarmEntry alarm) {
+    SystemSound.play(SystemSoundType.alert);
+    HapticFeedback.heavyImpact();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text(alarm.label),
+        content: Text('${alarm.time.format(ctx)} · ${alarm.soundName}'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Snooze 10m'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Dismiss'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _syncEnvironment({bool useGps = false}) async {
-    setState(() => _loadingEnv = true);
+    if (!mounted) return;
+    setState(() {
+      _loadingEnv = true;
+      _envError = null;
+    });
     try {
-      double lat = 23.8103;
-      double lon = 90.4125;
-      String label = 'Dhaka';
       if (useGps) {
         final pos = await WeatherService.tryGetGpsPosition();
         if (pos != null) {
-          lat = pos.latitude;
-          lon = pos.longitude;
-          label = 'Local GPS';
+          _currentLat = pos.latitude;
+          _currentLon = pos.longitude;
+          _currentCity = 'Current GPS';
         }
       }
       final snap = await WeatherService.fetchEnvironment(
-        latitude: lat,
-        longitude: lon,
-        locationName: label,
+        latitude: _currentLat,
+        longitude: _currentLon,
+        locationName: _currentCity,
       );
       if (!mounted) return;
       setState(() => _env = snap);
-      try {
-        await HomeWidget.saveWidgetData(
-          'auraclock_time',
-          DateFormat('hh:mm a').format(_now),
-        );
-        await HomeWidget.saveWidgetData(
-          'auraclock_weather',
-          '${_fmtTemp(snap.tempC)} · AQI ${snap.usAqi}',
-        );
-      } catch (_) {}
     } catch (_) {
-      // Preserve last snapshot on offline errors
+      if (!mounted) return;
+      setState(() => _envError = 'Tap refresh when online to load live weather');
     } finally {
       if (mounted) setState(() => _loadingEnv = false);
     }
+  }
+
+  Future<void> _openCitySearch({required bool forWeather}) async {
+    final controller = TextEditingController();
+    List<CitySearchItem> results = [];
+    bool searching = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(
+                  hintText: 'Search city (e.g. Dhaka, London, Tokyo)',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (q) async {
+                  if (q.trim().length < 2) {
+                    setModalState(() => results = []);
+                    return;
+                  }
+                  setModalState(() => searching = true);
+                  final found = await WeatherService.searchCities(q);
+                  if (!ctx.mounted) return;
+                  setModalState(() {
+                    results = found;
+                    searching = false;
+                  });
+                },
+              ),
+              const SizedBox(height: 12),
+              if (searching) const LinearProgressIndicator(),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: results.length,
+                  itemBuilder: (_, i) {
+                    final city = results[i];
+                    return ListTile(
+                      title: Text(city.name),
+                      subtitle: Text('${city.country} · ${city.timezone}'),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        if (forWeather) {
+                          _currentLat = city.latitude;
+                          _currentLon = city.longitude;
+                          _currentCity = city.name;
+                          _syncEnvironment(useGps: false);
+                        } else {
+                          setState(() => _worldCities.add(city));
+                        }
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   String _fmtTemp(double c) {
@@ -368,13 +503,13 @@ class _ClockShellState extends State<ClockShell> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      env?.locationName ?? 'Detecting location...',
+                      env?.locationName ?? _currentCity,
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       env == null
-                          ? 'Open-Meteo Real-Time'
+                          ? (_envError ?? 'Open-Meteo Real-Time')
                           : '${WeatherService.describeWeather(env.weatherCode, env.isDay)} · Feels ${_fmtTemp(env.feelsLikeC)}',
                       style: TextStyle(
                         fontSize: 12,
@@ -384,15 +519,26 @@ class _ClockShellState extends State<ClockShell> {
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: _loadingEnv ? null : () => _syncEnvironment(useGps: true),
-                icon: _loadingEnv
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.my_location),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Search city weather',
+                    onPressed: () => _openCitySearch(forWeather: true),
+                    icon: const Icon(Icons.search),
+                  ),
+                  IconButton(
+                    tooltip: 'Use GPS location',
+                    onPressed: _loadingEnv ? null : () => _syncEnvironment(useGps: true),
+                    icon: _loadingEnv
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location),
+                  ),
+                ],
               ),
             ],
           ),
@@ -458,6 +604,14 @@ class _ClockShellState extends State<ClockShell> {
           ),
         ),
         const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () => _openCitySearch(forWeather: false),
+            icon: const Icon(Icons.add),
+            label: const Text('Add City'),
+          ),
+        ),
         ..._worldCities.map(
           (c) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -531,6 +685,10 @@ class _ClockShellState extends State<ClockShell> {
                         style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
                       ),
                       Text('${a.label} · ${a.soundName}', style: const TextStyle(fontSize: 12)),
+                      TextButton(
+                        onPressed: () => _triggerAlarmDialog(a),
+                        child: const Text('Test Ring'),
+                      ),
                     ],
                   ),
                   Switch(
@@ -551,7 +709,7 @@ class _ClockShellState extends State<ClockShell> {
       children: [
         Wrap(
           spacing: 8,
-          children: [1, 5, 10, 15].map((m) {
+          children: [1, 5, 10, 15, 30].map((m) {
             return ActionChip(
               label: Text('+ ${m}m'),
               onPressed: () {
@@ -724,6 +882,25 @@ class _ClockShellState extends State<ClockShell> {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        GlassSurface(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Stacked Digital + Weather', style: TextStyle(fontWeight: FontWeight.w700)),
+                  Text(DateFormat('EEEE, MMM d').format(_now), style: const TextStyle(fontSize: 12)),
+                ],
+              ),
+              Text(
+                _env != null ? _fmtTemp(_env!.tempC) : '--°',
+                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -768,5 +945,6 @@ class _AnalogPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _AnalogPainter oldDelegate) => oldDelegate.now.second != now.second || oldDelegate.isDark != isDark;
+  bool shouldRepaint(covariant _AnalogPainter oldDelegate) =>
+      oldDelegate.now.second != now.second || oldDelegate.isDark != isDark;
 }

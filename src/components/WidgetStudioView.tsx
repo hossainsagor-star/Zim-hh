@@ -216,7 +216,7 @@ export const WidgetStudioView: React.FC<Props> = ({
           Google Clock &amp; iOS Glass Widget Studio
         </h2>
         <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-          Pin any live widget below to mirror it onto your main Clock dashboard, or copy the Flutter HomeWidget export in Settings.
+          Pin any live widget below to mirror it onto your main Clock dashboard.
         </p>
       </section>
 
